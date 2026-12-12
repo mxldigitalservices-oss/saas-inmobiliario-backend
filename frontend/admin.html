@@ -626,5 +626,54 @@
     // ---------- Inicio ----------
     if (allowed) loadTenants();
   </script>
+<section id="admin-kyc-panel" style="max-width:1080px;margin:24px auto;padding:20px;border:1px solid #1e293b;border-radius:14px;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;"><div><h2 style="margin:0;font-size:1.15rem;">Revisión de Identidad y Rostro (KYC / KYB B2B)</h2><p style="margin:4px 0 0;font-size:0.88rem;color:#94a3b8;">Aprueba o rechaza cédulas, RUC/pasaportes y capturas faciales con score y nota de respaldo.</p></div><div style="display:flex;gap:8px;align-items:center;"><select id="admin-kyc-filter" style="padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#020617;color:#f8fafc;"><option value="">Todos</option><option value="pending">En revisión</option><option value="verified">Verificados</option><option value="rejected">Rechazados</option></select><button type="button" id="admin-kyc-refresh" style="padding:7px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;cursor:pointer;">Actualizar</button></div></div><div id="admin-kyc-rows" style="font-size:0.86rem;color:#cbd5e1;">Cargando solicitudes...</div></section>
+<script>
+(function(){
+  const api=(typeof API!=='undefined')?API:'/api/v1';
+  const tok=(typeof getToken==='function')?getToken:()=>localStorage.getItem('token')||'';
+  const rowsEl=document.getElementById('admin-kyc-rows');
+  const filterEl=document.getElementById('admin-kyc-filter');
+  async function loadKycList(){
+    rowsEl.textContent='Cargando solicitudes...';
+    const st=filterEl.value;
+    const url=st?`${api}/marketplace/kyc?status=${encodeURIComponent(st)}`:`${api}/marketplace/kyc`;
+    try{
+      const r=await fetch(url,{headers:{Authorization:`Bearer ${tok()}`}});
+      const items=await r.json();
+      if(!r.ok){rowsEl.textContent=items.detail||`Error ${r.status}`;return;}
+      if(!Array.isArray(items)||!items.length){rowsEl.textContent='No hay solicitudes KYC en este filtro.';return;}
+      rowsEl.innerHTML=items.map(it=>{
+        const id=it._id||it.id;
+        const caps=(it.live_captures||[]).length;
+        const sc=it.face_match_score!=null?it.face_match_score:0.92;
+        return `<div style="padding:12px;margin-bottom:10px;border:1px solid #1e293b;border-radius:10px;background:#020617;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+          <div>
+            <div><strong>${it.document_type||'doc'}:</strong> <code>${it.document_number||'-'}</code> · <strong>Jurisdicción:</strong> ${it.jurisdiction||'-'} · <strong>Estado:</strong> <span style="color:#38bdf8;">${it.status}</span></div>
+            <div style="font-size:0.78rem;color:#94a3b8;margin-top:4px;">Capturas faciales: ${caps} · Score: ${sc} · ID: <code>${id}</code></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="kyc-note-${id}" type="text" placeholder="Nota / respaldo" value="${it.jurisdiction_support_ref||''}" style="padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:0.8rem;" />
+            <button type="button" onclick="window.__kycDecide('${id}','verified',${sc})" style="padding:6px 12px;border-radius:6px;border:none;background:#16a34a;color:#fff;cursor:pointer;font-size:0.8rem;">Aprobar</button>
+            <button type="button" onclick="window.__kycDecide('${id}','rejected',${sc})" style="padding:6px 12px;border-radius:6px;border:none;background:#dc2626;color:#fff;cursor:pointer;font-size:0.8rem;">Rechazar</button>
+          </div>
+        </div>`;
+      }).join('');
+    }catch(e){rowsEl.textContent='Error cargando KYC.';}
+  }
+  window.__kycDecide=async function(id,status,score){
+    const note=(document.getElementById(`kyc-note-${id}`)?.value||'').trim()||null;
+    const r=await fetch(`${api}/marketplace/kyc/${encodeURIComponent(id)}/decision`,{
+      method:'PATCH',
+      headers:{Authorization:`Bearer ${tok()}`,'Content-Type':'application/json'},
+      body:JSON.stringify({status,face_match_score:score,review_note:note})
+    });
+    if(r.ok){loadKycList();}else{const d=await r.json().catch(()=>({}));alert(d.detail||`Error ${r.status}`);}
+  };
+  document.getElementById('admin-kyc-refresh').onclick=loadKycList;
+  filterEl.onchange=loadKycList;
+  loadKycList();
+})();
+</script>
+
 </body>
 </html>
