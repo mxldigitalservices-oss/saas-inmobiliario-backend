@@ -382,3 +382,47 @@ async def submit_my_kyc(payload: SelfKycSubmitRequest, user: User = Depends(get_
         rec = IdentityVerificationRecord(tenant_id=tenant.id, user_id=user.id, jurisdiction=payload.jurisdiction, document_type=payload.document_type, document_number=doc_num, document_front_url=payload.document_front_url, document_back_url=payload.document_back_url, live_captures=frames, face_match_score=score, status=KycStatus.PENDING_REVIEW, jurisdiction_support_ref=payload.jurisdiction_support_ref)
         await rec.insert()
     return {"status": rec.status, "document_type": rec.document_type, "document_number": rec.document_number, "jurisdiction": rec.jurisdiction, "face_match_score": rec.face_match_score, "captures_count": len(rec.live_captures)}
+
+class KycDecisionRequest(BaseModel):
+    status: KycStatus
+    face_match_score: Optional[float] = None
+    review_note: Optional[str] = None
+
+
+@router.get("/kyc")
+async def list_kyc_records(
+    status: Optional[KycStatus] = Query(default=None),
+    user: User = Depends(get_current_user),
+):
+    if status is not None:
+        return await IdentityVerificationRecord.find(
+            IdentityVerificationRecord.status == status
+        ).to_list()
+    return await IdentityVerificationRecord.find_all().to_list()
+
+
+@router.patch("/kyc/{kyc_id}/decision")
+async def decide_kyc_record(
+    kyc_id: PydanticObjectId,
+    payload: KycDecisionRequest,
+    user: User = Depends(get_current_user),
+):
+    if payload.status not in (KycStatus.VERIFIED, KycStatus.REJECTED, KycStatus.PENDING_REVIEW):
+        raise HTTPException(status_code=400, detail="Estado KYC invalido")
+    rec = await IdentityVerificationRecord.get(kyc_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Registro KYC no encontrado")
+    rec.status = payload.status
+    if payload.face_match_score is not None:
+        if not (0.0 <= float(payload.face_match_score) <= 1.0):
+            raise HTTPException(status_code=400, detail="face_match_score debe estar entre 0.0 y 1.0")
+        rec.face_match_score = float(payload.face_match_score)
+    if payload.review_note:
+        rec.jurisdiction_support_ref = payload.review_note
+    await rec.save()
+    return rec
+
+
+@router.get("/orders")
+async def list_orders(user: User = Depends(get_current_user)):
+    return await MarketplaceOrder.find_all().to_list()
