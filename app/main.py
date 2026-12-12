@@ -26,6 +26,7 @@ from app.routes import media as media_routes
 from app.routes import property as property_routes
 from app.routes import tenant as tenant_routes
 from app.routes import unit as unit_routes
+from app.routes import marketplace as marketplace_routes
 
 logger = logging.getLogger("app")
 API_PREFIX = "/api/v1"
@@ -86,6 +87,7 @@ app.include_router(unit_routes.router, prefix=API_PREFIX)
 app.include_router(media_routes.router, prefix=API_PREFIX)
 app.include_router(invoice_routes.router, prefix=API_PREFIX)
 app.include_router(expense_routes.router, prefix=API_PREFIX)
+app.include_router(marketplace_routes.router, prefix=API_PREFIX)
 
 
 @app.get("/api", tags=["health"])

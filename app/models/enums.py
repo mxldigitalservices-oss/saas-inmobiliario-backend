@@ -223,3 +223,47 @@ class AuditActorType(str, Enum):
     USER = "user"
     SUPER_ADMIN = "super_admin"
     SYSTEM = "system"
+
+
+class PurchaseMode(str, Enum):
+    """Modalidad de compra definida por el vendedor o solicitada por el comprador."""
+    LOT = "lot"          # Venta por lote / volumen (con mínimo y máximo definidos)
+    UNIT = "unit"        # Venta por unidad / cantidad mínima definida
+
+
+class NegotiationStatus(str, Enum):
+    """Estados de la negociación / cotización entre comprador y vendedor."""
+    OPEN = "open"                # Solicitud enviada / negociación activa (texto o audio)
+    COUNTER_OFFER = "counter"    # Contraoferta de precio o cantidad
+    AGREED = "agreed"            # Trato cerrado, pasa a orden y pago
+    REJECTED = "rejected"        # Rechazada
+    EXPIRED = "expired"          # Vencida sin acuerdo
+
+
+class OrderEscrowStatus(str, Enum):
+    """Estados de la orden, retención de pago (3 a 5 días) y seguimiento de envío."""
+    PENDING_PAYMENT = "pending_payment"      # Esperando pago
+    FUNDS_HELD = "funds_held"                # Pago retenido (ventana de 3 a 5 días)
+    PREPARING_SHIPMENT = "preparing"         # Vendedor alistando / empacando lote o unidades
+    IN_TRANSIT = "in_transit"                # Enviado (guía / transportista / casillero)
+    DELIVERED = "delivered"                  # Entregado / recibido
+    FUNDS_RELEASED = "funds_released"        # Fondos liberados al cumplirse retención/entrega
+    DISPUTED = "disputed"                    # En disputa / reclamo con respaldo de datos
+    CANCELLED = "cancelled"                  # Cancelada
+
+
+class KycStatus(str, Enum):
+    """Estado de verificación de identidad (documento + capturas automáticas en vivo)."""
+    UNVERIFIED = "unverified"        # Sin verificar
+    PENDING_REVIEW = "pending"       # Capturas enviadas en validación
+    VERIFIED = "verified"            # Identidad validada (cédula/pasaporte + rostros en vivo)
+    REJECTED = "rejected"            # Rechazada por inconsistencia o falta de claridad
+
+
+class JurisdictionCountry(str, Enum):
+    """Países / jurisdicciones iniciales para contacto consular o referencia legal."""
+    PANAMA = "PA"
+    DOMINICAN_REPUBLIC = "DO"
+    UNITED_STATES = "US"
+    COLOMBIA = "CO"
+    OTHER = "OTHER"
