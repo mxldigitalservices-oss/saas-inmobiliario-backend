@@ -349,5 +349,54 @@
       })
       .catch(() => {});
   </script>
+<section id="dash-orders-panel" style="max-width:1080px;margin:24px auto;padding:20px;border:1px solid #1e293b;border-radius:14px;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;"><div><h2 style="margin:0;font-size:1.15rem;">Órdenes B2B y Liberación de Fondos (Escrow)</h2><p style="margin:4px 0 0;font-size:0.88rem;color:#94a3b8;">Gestiona estados de envío, entrega y liberación de fondos con validación de ventana de retención.</p></div><button type="button" id="dash-orders-refresh" style="padding:7px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;cursor:pointer;">Actualizar órdenes</button></div><div id="dash-orders-rows" style="font-size:0.86rem;color:#cbd5e1;">Cargando órdenes...</div></section>
+<script>
+(function(){
+  const api=(typeof API!=='undefined')?API:'/api/v1';
+  const tok=(typeof getToken==='function')?getToken:()=>localStorage.getItem('token')||'';
+  const rowsEl=document.getElementById('dash-orders-rows');
+  async function loadOrders(){
+    rowsEl.textContent='Cargando órdenes...';
+    try{
+      const r=await fetch(`${api}/marketplace/orders`,{headers:{Authorization:`Bearer ${tok()}`}});
+      const items=await r.json();
+      if(!r.ok){rowsEl.textContent=items.detail||`Error ${r.status}`;return;}
+      if(!Array.isArray(items)||!items.length){rowsEl.textContent='No hay órdenes registradas todavía.';return;}
+      rowsEl.innerHTML=items.map(o=>{
+        const id=o._id||o.id;
+        const tot=o.total?.amount??o.total_amount??'-';
+        const cur=o.total?.currency||o.currency||'USD';
+        const esc=o.escrow_status||o.status||'pending';
+        const ship=o.shipment?.status||'pending';
+        return `<div style="padding:12px;margin-bottom:10px;border:1px solid #1e293b;border-radius:10px;background:#020617;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+          <div>
+            <div><strong>Orden:</strong> <code>${id}</code> · <strong>Monto:</strong> ${tot} ${cur}</div>
+            <div style="font-size:0.78rem;color:#94a3b8;margin-top:4px;">Escrow: <span style="color:#38bdf8;">${esc}</span> · Envío: ${ship}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" onclick="window.__ordAction('${id}','delivered','delivered')" style="padding:6px 10px;border-radius:6px;border:none;background:#0284c7;color:#fff;cursor:pointer;font-size:0.8rem;">Marcar entregado</button>
+            <button type="button" onclick="window.__ordAction('${id}',null,'funds_released')" style="padding:6px 10px;border-radius:6px;border:none;background:#16a34a;color:#fff;cursor:pointer;font-size:0.8rem;">Liberar fondos</button>
+          </div>
+        </div>`;
+      }).join('');
+    }catch(_){rowsEl.textContent='Error cargando órdenes.';}
+  }
+  window.__ordAction=async function(id,shipmentStatus,escrowStatus){
+    const payload={};
+    if(shipmentStatus)payload.shipment_status=shipmentStatus;
+    if(escrowStatus)payload.escrow_status=escrowStatus;
+    const r=await fetch(`${api}/marketplace/orders/${encodeURIComponent(id)}/shipment`,{
+      method:'PATCH',
+      headers:{Authorization:`Bearer ${tok()}`,'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const d=await r.json().catch(()=>({}));
+    if(r.ok){loadOrders();}else{alert(d.detail||`Error ${r.status}`);}
+  };
+  document.getElementById('dash-orders-refresh').onclick=loadOrders;
+  loadOrders();
+})();
+</script>
+
 </body>
 </html>
