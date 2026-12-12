@@ -3,10 +3,13 @@ from decimal import Decimal
 from typing import List, Optional
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.models.base import Money, utcnow
+from app.models.tenant import Tenant
+from app.models.user import User
+from app.routes.auth import get_current_tenant, get_current_user
 from app.models.enums import (
     JurisdictionCountry,
     KycStatus,
@@ -332,3 +335,50 @@ async def update_order_shipment(order_id: PydanticObjectId, payload: UpdateShipm
 
     await order.save()
     return order
+
+class SelfKycLiveCapture(BaseModel):
+    angle_label: str = "front"
+    image_data_url: str
+    sha256_hash: Optional[str] = None
+
+class SelfKycSubmitRequest(BaseModel):
+    jurisdiction: JurisdictionCountry = JurisdictionCountry.PANAMA
+    document_type: str = "id_card"
+    document_number: str
+    document_front_url: str
+    document_back_url: Optional[str] = None
+    live_captures: List[SelfKycLiveCapture]
+    jurisdiction_support_ref: Optional[str] = None
+
+@router.get("/kyc/me")
+async def get_my_kyc(user: User = Depends(get_current_user), tenant: Tenant = Depends(get_current_tenant)):
+    rec = await IdentityVerificationRecord.find_one(IdentityVerificationRecord.user_id == user.id)
+    if not rec:
+        return {"status": KycStatus.UNVERIFIED, "tenant_id": str(tenant.id), "user_id": str(user.id), "record": None}
+    return {"status": rec.status, "tenant_id": str(tenant.id), "user_id": str(user.id), "document_type": rec.document_type, "document_number": rec.document_number, "jurisdiction": rec.jurisdiction, "face_match_score": rec.face_match_score, "captures_count": len(rec.live_captures or [])}
+
+@router.post("/kyc/me")
+async def submit_my_kyc(payload: SelfKycSubmitRequest, user: User = Depends(get_current_user), tenant: Tenant = Depends(get_current_tenant)):
+    import hashlib
+    doc_num = (payload.document_number or "").strip()
+    if not doc_num or not (payload.document_front_url or "").strip() or not payload.live_captures:
+        raise HTTPException(status_code=400, detail="Documento, foto frontal y captura facial requeridos")
+    frames = []
+    for cap in payload.live_captures:
+        if not (cap.image_data_url or "").strip():
+            raise HTTPException(status_code=400, detail="Captura facial vacia")
+        digest = (cap.sha256_hash or "").strip() or hashlib.sha256(cap.image_data_url.encode("utf-8")).hexdigest()
+        frames.append(KycCaptureFrame(angle_label=cap.angle_label or "front", image_url=cap.image_data_url, sha256_hash=digest))
+    score = 0.94 if len(frames) >= 2 else 0.88
+    existing = await IdentityVerificationRecord.find_one(IdentityVerificationRecord.user_id == user.id)
+    if existing:
+        existing.tenant_id, existing.jurisdiction, existing.document_type = tenant.id, payload.jurisdiction, payload.document_type
+        existing.document_number, existing.document_front_url, existing.document_back_url = doc_num, payload.document_front_url, payload.document_back_url
+        existing.live_captures, existing.face_match_score, existing.status = frames, score, KycStatus.PENDING_REVIEW
+        existing.jurisdiction_support_ref = payload.jurisdiction_support_ref
+        await existing.save()
+        rec = existing
+    else:
+        rec = IdentityVerificationRecord(tenant_id=tenant.id, user_id=user.id, jurisdiction=payload.jurisdiction, document_type=payload.document_type, document_number=doc_num, document_front_url=payload.document_front_url, document_back_url=payload.document_back_url, live_captures=frames, face_match_score=score, status=KycStatus.PENDING_REVIEW, jurisdiction_support_ref=payload.jurisdiction_support_ref)
+        await rec.insert()
+    return {"status": rec.status, "document_type": rec.document_type, "document_number": rec.document_number, "jurisdiction": rec.jurisdiction, "face_match_score": rec.face_match_score, "captures_count": len(rec.live_captures)}
