@@ -316,6 +316,14 @@ async def update_order_shipment(order_id: PydanticObjectId, payload: UpdateShipm
 
     if payload.escrow_status is not None:
         order.escrow_status = payload.escrow_status
+        if payload.escrow_status == OrderEscrowStatus.FUNDS_RELEASED:
+            if order.escrow_status not in (OrderEscrowStatus.DELIVERED, OrderEscrowStatus.FUNDS_HELD, OrderEscrowStatus.IN_TRANSIT):
+                raise HTTPException(status_code=409, detail="Estado actual no permite liberar fondos")
+            if order.release_eligible_at is not None and now < order.release_eligible_at and order.shipment.delivered_at is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Fondos en ventana de retencion (escrow) hasta cumplir dias o confirmacion de entrega",
+                )
         if payload.escrow_status == OrderEscrowStatus.FUNDS_HELD and order.funds_held_at is None:
             order.funds_held_at = now
             order.release_eligible_at = now + timedelta(days=order.hold_days)
